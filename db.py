@@ -1,4 +1,6 @@
 """SQLite storage for Sidequest. Standard library only."""
+import csv
+import io
 import json
 import os
 import sqlite3
@@ -272,3 +274,34 @@ def run_stats(conn):
         "pending": p["p"] or 0,
         "human_intervention_rate": ((p["r"] or 0) / resolved) if resolved else None,
     }
+
+
+def export_tables(conn):
+    """Rows for your pitch numbers. Nicknames become u1, u2... and free text (goals, notes,
+    plan content) is left out on purpose."""
+    users = sorted({r[0] for r in conn.execute(
+        "SELECT user_id FROM runs UNION SELECT user_id FROM plans")})
+    alias = {u: f"u{i}" for i, u in enumerate(users, 1)}
+    runs = [dict(user=alias[r["user_id"]], purpose=r["purpose"], seconds=round(r["seconds"] or 0, 1),
+                 tokens_in=r["tokens_in"], tokens_out=r["tokens_out"],
+                 cost_usd=round(r["cost_usd"] or 0, 5), outcome=r["outcome"], steps=r["steps"])
+            for r in conn.execute("SELECT * FROM runs ORDER BY started")]
+    proposals = [dict(user=alias[r["user_id"]], kind=r["kind"], status=r["status"],
+                      created_at=r["created_at"])
+                 for r in conn.execute("SELECT pr.kind, pr.status, pr.created_at, p.user_id FROM "
+                                       "proposals pr JOIN plans p ON p.id=pr.plan_id ORDER BY pr.id")]
+    checkins = [dict(user=alias[r["user_id"]], did_it=r["did_it"], minutes=r["minutes"],
+                     progress=r["progress"], created_at=r["created_at"])
+                for r in conn.execute("SELECT c.did_it, c.minutes, c.progress, c.created_at, p.user_id "
+                                      "FROM checkins c JOIN plans p ON p.id=c.plan_id ORDER BY c.id")]
+    return {"runs": runs, "proposals": proposals, "checkins": checkins}
+
+
+def rows_to_csv(rows):
+    if not rows:
+        return ""
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=list(rows[0]))
+    w.writeheader()
+    w.writerows(rows)
+    return out.getvalue()

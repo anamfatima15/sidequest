@@ -241,6 +241,23 @@ class DbTests(unittest.TestCase):
             self.assertEqual(n, 0, table)
         self.assertEqual(db.run_stats(self.conn)["runs"], 1)
 
+    def test_export_is_anonymised_and_leaves_out_free_text(self):
+        db.add_sessions(self.conn, self.pid, [sess(1)])
+        row = db.list_sessions(self.conn, self.pid)[0]
+        db.record_checkin(self.conn, self.pid, row["id"], True, 30, 4, "my private note")
+        db.create_proposal(self.conn, self.pid, "replan", "secret rationale", [sess(2)])
+        db.start_run(self.conn, "r1", "u", self.pid, "chat")
+        db.finish_run(self.conn, "r1", 2.0, 100, 50, 0.001, "ok", 2)
+        tables = db.export_tables(self.conn)
+        everything = "".join(db.rows_to_csv(rows) for rows in tables.values())
+        self.assertNotIn("private note", everything)
+        self.assertNotIn("secret rationale", everything)
+        self.assertNotIn("drawing", everything)
+        self.assertIn("u1", everything)
+        self.assertNotIn(",u,", everything)  # real nickname never appears
+        self.assertEqual(len(tables["runs"]), 1)
+        self.assertEqual(db.rows_to_csv([]), "")
+
     def test_reject(self):
         prop = db.create_proposal(self.conn, self.pid, "replan", "x", [sess(1)])
         self.assertTrue(db.reject_proposal(self.conn, prop, "too long"))

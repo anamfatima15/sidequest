@@ -1,4 +1,5 @@
 """Sidequest: Streamlit interface. Run with: streamlit run app.py"""
+import hmac
 import json
 import os
 from datetime import date
@@ -323,3 +324,19 @@ if view == VIEWS[4]:
              f"{'-' if s['human_intervention_rate'] is None else format(s['human_intervention_rate'], '.0%')}")
     st.caption("Cost uses the price variables set on the server; verify them against the official "
                "pricing page before quoting.")
+    owner_code = os.environ.get("ADMIN_CODE")
+    if not owner_code:
+        try:
+            owner_code = st.secrets["ADMIN_CODE"]
+        except Exception:
+            owner_code = None
+    if owner_code:  # shown only if the app owner has set ADMIN_CODE in Secrets
+        with st.expander("Export pilot data (owner only)"):
+            st.caption("Anonymised (users become u1, u2...), with no goals, notes or plan text.")
+            code = st.text_input("Owner code", type="password", key="owner_code")
+            if code and hmac.compare_digest(code.encode(), str(owner_code).encode()):
+                for name, rows in db.export_tables(conn).items():
+                    st.download_button(f"⬇️ {name}.csv", db.rows_to_csv(rows), f"{name}.csv", "text/csv",
+                                       key=f"dl_{name}")
+            elif code:
+                st.error("Wrong code.")

@@ -1,0 +1,325 @@
+"""Sidequest: Streamlit interface. Run with: streamlit run app.py"""
+import json
+import os
+from datetime import date
+
+import pandas as pd
+import streamlit as st
+
+import agent
+import coach_logic
+import db
+import guardrails
+import resources
+
+TRACKS = {
+    "🎨 Creative hobby": ("creative", "e.g. watercolor, editorial makeup, crochet, beginner guitar",
+                          "e.g. paint a landscape I'd hang on my wall"),
+    "💻 Career or technical skill": ("career", "e.g. build a Python web app for my portfolio, SQL for data roles",
+                                    "e.g. a deployed project on my GitHub I can show in interviews"),
+    "🏡 Daily routine and life skills": ("life", "e.g. a steady morning routine, meal planning, managing my money",
+                                         "e.g. a routine I keep up most days without feeling overwhelmed"),
+}
+
+st.set_page_config(page_title="Sidequest", page_icon="🎨", layout="wide")
+
+
+@st.cache_resource
+def get_conn():
+    return db.connect()
+
+
+@st.cache_resource
+def get_client():
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        try:
+            key = st.secrets["ANTHROPIC_API_KEY"]
+        except Exception:
+            key = None
+    if not key:
+        return None
+    import anthropic
+    return anthropic.Anthropic(api_key=key)
+
+
+COACHES = {  # key: (emoji, name, short line, picker label)
+    "juno": ("🦊", "Juno", "Upbeat cheerleader: celebrates every small win.", "🦊 Juno: upbeat cheerleader"),
+    "sage": ("🦉", "Sage", "Calm and steady: no pressure, just progress.", "🦉 Sage: calm and steady"),
+}
+COACH_BY_LABEL = {v[3]: k for k, v in COACHES.items()}
+
+st.markdown("""<style>
+@keyframes bob {0%,100% {transform: translateY(0)} 50% {transform: translateY(-6px)}}
+.coach-avatar {display:inline-block; font-size:2.6rem; animation: bob 2s ease-in-out infinite;}
+</style>""", unsafe_allow_html=True)
+
+
+def coach_badge(key):
+    emoji, name, line, _ = COACHES.get(key, COACHES["juno"])  # all text here is fixed, not user input
+    st.markdown(f'<span class="coach-avatar">{emoji}</span> **{name}**: {line}', unsafe_allow_html=True)
+
+
+conn, client = get_conn(), get_client()
+
+st.title("🎨 Sidequest")
+st.caption("A coach for busy people learning a creative hobby. Plans that survive real life. "
+           "Sidequest proposes; you decide.")
+
+if client is None:
+    st.error("The coaching model isn't configured (missing API key). Ask the app owner.")
+    st.stop()
+
+# ---------- sign-in (pilot-grade: a name or code, no passwords, no personal data needed) ----------
+with st.sidebar:
+    st.header("Who are you?")
+    user_id = st.text_input("Pick a nickname (no real name needed)", key="user_id").strip().lower()
+    if not user_id:
+        st.info("Enter a nickname to start. Use the same one next time to come back.")
+        st.stop()
+    st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
+    st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
+               "or mental health service.")
+    plans = db.list_plans(conn, user_id)
+    # Numbered 1, 2, 3 per user, oldest first, so numbers restart for each user and close up
+    # after a delete. (The database id is internal and is never shown.)
+    options = {f"{i}. {p['skill']}": p["id"] for i, p in enumerate(reversed(plans), 1)}
+    st.caption(f"Plans: {len(plans)} of {agent.MAX_PLANS_PER_USER}")
+    choices = ["+ New plan"] + list(options)
+    if "_goto" in st.session_state:  # jump to a plan id, or back to "+ New plan" (set before the widget)
+        target = st.session_state.pop("_goto")
+        st.session_state["plan_choice"] = next((k for k, v in options.items() if v == target),
+                                               "+ New plan")
+    if st.session_state.get("plan_choice") not in choices:  # stale label (renumbered or other user)
+        st.session_state["plan_choice"] = "+ New plan"
+    choice = st.selectbox("Your plans", choices, key="plan_choice") if options else "+ New plan"
+
+plan_id = options.get(choice)
+
+
+def show_table(rows):
+    """A plain table: crisp text and full wrapped descriptions (st.dataframe draws on a canvas,
+    which can look blurry and cuts long text off)."""
+    st.table(pd.DataFrame(rows).set_index("Date"))
+
+
+def render_result(res, coach="juno"):
+    if res.get("outcome") != "ok":
+        st.error(res["text"])
+    else:
+        with st.chat_message("assistant", avatar=COACHES.get(coach, COACHES["juno"])[0]):
+            st.write(res["text"])
+    if res.get("proposals"):
+        st.success("New proposal waiting for your approval. Open the Plan view to review it.")
+
+
+def show_result(res):
+    """Tabs are drawn top to bottom, so anything the agent just changed would be missing from tabs
+    drawn earlier. Save the result, reload the page, and show it above the tabs."""
+    st.session_state["_last"] = res
+    st.rerun()
+
+
+def guard(fn, *a, **k):
+    try:
+        with st.spinner("Your coach is working..."):
+            return fn(*a, **k)
+    except agent.LimitReached as e:
+        st.warning(str(e))
+        return None
+
+
+# ---------- new plan ----------
+if plan_id is None:
+    st.subheader("Start a new sidequest")
+    track_label = st.radio("What kind of sidequest?", list(TRACKS), horizontal=True)
+    track, skill_hint, goal_hint = TRACKS[track_label]
+    with st.form("intake"):
+        skill = st.text_input("What do you want to learn or build?", placeholder=skill_hint)
+        goal = st.text_area("What would success look like?", placeholder=goal_hint)
+        c1, c2 = st.columns(2)
+        hours = c1.number_input("Hours per week you can realistically spare", 0.5, 40.0, 3.0, 0.5)
+        weeks = c2.number_input("How many weeks?", 1, 26, 8)
+        level = st.selectbox("Experience", ["Complete beginner", "Some experience", "Intermediate"])
+        constraints = st.text_input("Constraints", placeholder="e.g. only weeknights after 8pm, "
+                                    "small apartment, tight budget")
+        materials = st.text_area("Using a course or book? Paste its outline (optional)", height=120,
+                                 max_chars=6000,
+                                 placeholder="Section and lecture titles, one per line. The coach will "
+                                             "build your plan around them and tell you what you can skip.")
+        coach_label = st.radio("Pick your coach", list(COACH_BY_LABEL), horizontal=True)
+        go = st.form_submit_button("Build my plan")
+    if go:
+        if not skill.strip() or not goal.strip():
+            st.warning("Please fill in the skill and the goal.")
+        else:
+            res = guard(agent.start_plan, client, conn, user_id,
+                        dict(skill=skill.strip(), goal=goal.strip(), hours_per_week=hours,
+                             weeks=weeks, level=level, constraints=constraints.strip(),
+                             track=track, materials=materials.strip(),
+                             coach=COACH_BY_LABEL[coach_label]))
+            if res:
+                if res["blocked"]:
+                    st.error(res["message"])
+                else:
+                    st.session_state["_flash"] = res["warnings"]
+                    st.session_state["_goto"] = res["plan_id"]
+                    st.rerun()
+    st.stop()
+
+plan = db.get_plan(conn, plan_id)
+last = st.session_state.pop("_last", None)
+if last:
+    render_result(last, plan["coach"])
+# ---------- status banner: the app notices where you stand (plain code, no AI cost) ----------
+_sessions = db.list_sessions(conn, plan_id)
+_analysis = coach_logic.analyze_progress(_sessions, db.list_checkins(conn, plan_id), date.today())
+_overdue = sum(1 for s_ in _sessions if s_["status"] == "planned"
+               and s_["scheduled_date"] < date.today().isoformat())
+_banner = coach_logic.status_banner(_analysis, _overdue, len(db.list_proposals(conn, plan_id, "pending")))
+if _banner:
+    _level, _msg, _offer = _banner
+    (st.warning if _level == "warning" else st.info)(_msg)
+    if _offer and st.button("Review my plan with the coach", key="banner_review"):
+        _res = guard(agent.weekly_review, client, conn, user_id, plan_id)
+        if _res:
+            render_result(_res, plan["coach"])
+
+VIEWS = ["📅 Plan", "✅ Check in", "💬 Coach", "🔍 Agent activity", "📊 Pilot stats"]
+# Only the chosen view is drawn, so it always reads fresh data and a coach reply stays where it was asked.
+view = st.radio("View", VIEWS, horizontal=True, key="view", label_visibility="collapsed")
+
+# ---------- plan ----------
+if view == VIEWS[0]:
+    for w in st.session_state.pop("_flash", []):
+        st.warning(w)
+    st.subheader(f"{plan['skill']}: {plan['goal']}")
+    st.caption(f"{plan['hours_per_week']} h/week for {plan['weeks']} weeks")
+    coach_badge(plan["coach"])
+    pending = db.list_proposals(conn, plan_id, "pending")
+    for p in pending:
+        with st.container(border=True):
+            st.markdown(f"### Proposed change ({p['kind']})")
+            st.write(p["rationale"])
+            show_table([{"Date": s["scheduled_date"], "Session": s["title"],
+                         "Minutes": s["duration_min"], "What to do": s["description"]}
+                        for s in p["sessions"]])
+            a, b = st.columns(2)
+            if a.button("✅ Approve", key=f"ap{p['id']}"):
+                db.approve_proposal(conn, p["id"])
+                st.rerun()
+            fb = b.text_input("Or tell the coach what to change", key=f"fb{p['id']}")
+            if b.button("✏️ Reject and ask for changes", key=f"rj{p['id']}"):
+                db.reject_proposal(conn, p["id"], fb)
+                if fb.strip():
+                    res = guard(agent.chat, client, conn, user_id, plan_id,
+                                f"I rejected your last proposal. Please revise it. My feedback: {fb}")
+                    if res:
+                        show_result(res)
+                st.rerun()
+    sessions = db.list_sessions(conn, plan_id)
+    if sessions:
+        icon = {"done": "✅", "missed": "⏭️", "planned": "🗓️"}
+        show_table([{"Date": s["scheduled_date"], "Session": f"{icon.get(s['status'], '')} {s['title']}",
+                     "Minutes": s["duration_min"], "What to do": s["description"]} for s in sessions])
+        lessons = db.get_lessons(conn, plan_id)
+        upcoming = [s for s in sessions if s["status"] == "planned"][:8]
+        if upcoming:
+            st.markdown("#### 📚 Learning materials")
+            st.caption("Search links are always free (built by the app, not the AI). A mini-lesson "
+                       "written by the coach uses a little extra AI credit, so it only runs when you ask.")
+            for s in upcoming:
+                with st.expander(f"{s['scheduled_date']}: {s['title']}"):
+                    for label, url in resources.search_links(plan["skill"], s["title"]):
+                        st.markdown(f"- [{label}]({url})")
+                    if s["id"] in lessons:
+                        st.markdown(lessons[s["id"]])
+                    elif st.button("✍️ Write me a mini-lesson", key=f"ls{s['id']}"):
+                        res = guard(agent.write_lesson, client, conn, user_id, plan_id, s)
+                        if res and res["outcome"] == "ok":
+                            st.rerun()
+                        elif res:
+                            show_result(res)
+        if st.button("Ask the coach to prepare a calendar file"):
+            res = guard(agent.chat, client, conn, user_id, plan_id,
+                        "Please prepare a calendar file of my upcoming sessions at 19:00.")
+            if res:
+                show_result(res)
+        ics_text = db.latest_export(conn, plan_id)
+        if ics_text:
+            st.download_button("⬇️ Download calendar (.ics)", ics_text, "sidequest.ics", "text/calendar")
+    elif not pending:
+        st.info("No plan yet. Ask the coach in the Coach tab.")
+    with st.expander("📘 Course or book outline"):
+        st.caption("Paste the course description and its section and lecture titles (up to 6,000 "
+                   "characters). The coach schedules lectures by title, flags what your goal doesn't "
+                   "need, and fills gaps. It only knows what you paste, not the lessons themselves.")
+        outline = st.text_area("Outline", value=plan.get("materials") or "", height=200,
+                               max_chars=6000, key=f"outline{plan_id}")
+        if st.button("Save outline and ask the coach to adjust my plan", key=f"saveol{plan_id}"):
+            db.update_materials(conn, plan_id, user_id, outline.strip())
+            res = guard(agent.chat, client, conn, user_id, plan_id,
+                        "I updated my course outline (see the materials field in get_progress). "
+                        "Please propose a plan built around it: schedule its lectures by their "
+                        "titles, skip what my goal doesn't need, and fill the gaps it doesn't cover.")
+            if res:
+                show_result(res)
+    with st.expander("Delete this plan"):
+        sure = st.checkbox("Yes, permanently delete this plan, its check-ins and its lessons",
+                           key=f"sure{plan_id}")
+        if st.button("🗑️ Delete plan", disabled=not sure, key=f"del{plan_id}"):
+            db.delete_plan(conn, plan_id, user_id)
+            st.session_state["_goto"] = "+ New plan"
+            st.rerun()
+
+# ---------- check in ----------
+if view == VIEWS[1]:
+    st.subheader("How did it go?")
+    today_iso = date.today().isoformat()
+    open_sessions = [s for s in db.list_sessions(conn, plan_id)
+                     if s["status"] == "planned" and s["scheduled_date"] <= today_iso]
+    if not open_sessions:
+        st.info("Nothing to check in on right now.")
+    else:
+        labels = {f"{s['scheduled_date']}: {s['title']}": s for s in open_sessions}
+        sel = labels[st.selectbox("Session", list(labels))]
+        did = st.radio("Did you do it?", ["Yes", "No, skipped"], horizontal=True) == "Yes"
+        minutes = st.number_input("Minutes spent", 0, 240, sel["duration_min"]) if did else None
+        progress = st.slider("How much progress did it feel like? (1 = none, 5 = a lot)", 1, 5, 3) if did else None
+        note = st.text_area("Anything the coach should know? (what got in the way, what felt hard)")
+        if st.button("Save check-in"):
+            db.record_checkin(conn, plan_id, sel["id"], did, minutes, progress, note[:500])
+            st.success("Saved.")
+    if st.button("Run my weekly review"):
+        res = guard(agent.weekly_review, client, conn, user_id, plan_id)
+        if res:
+            render_result(res, plan["coach"])
+
+# ---------- coach chat ----------
+if view == VIEWS[2]:
+    msg = st.text_area("Ask your coach anything, or tell them what changed (e.g. 'I'm working late "
+                       "this month, only 2 hours a week')", max_chars=800)
+    if st.button("Send") and msg.strip():
+        res = guard(agent.chat, client, conn, user_id, plan_id, msg.strip())
+        if res:
+            render_result(res, plan["coach"])
+
+# ---------- agent activity ----------
+if view == VIEWS[3]:
+    st.caption("Everything the agent did, so you can see why it proposed what it did.")
+    for l in db.list_logs(conn, plan_id, 100):
+        st.text(f"{l['run_id']}  {l['event']:<28} {l['detail'] or ''}")
+
+# ---------- stats ----------
+if view == VIEWS[4]:
+    s = db.run_stats(conn)
+    c = st.columns(4)
+    c[0].metric("Agent runs", s["runs"])
+    c[1].metric("Completed OK", "-" if s["completion_rate"] is None else f"{s['completion_rate']:.0%}")
+    c[2].metric("Avg seconds/run", "-" if s["avg_seconds"] is None else f"{s['avg_seconds']:.1f}")
+    c[3].metric("Avg cost/run (USD)", "-" if s["avg_cost_usd"] is None else f"${s['avg_cost_usd']:.4f}")
+    st.write(f"Proposals: {s['proposals']} total, {s['approved']} approved, {s['rejected']} rejected, "
+             f"{s['pending']} pending. Human-intervention rate: "
+             f"{'-' if s['human_intervention_rate'] is None else format(s['human_intervention_rate'], '.0%')}")
+    st.caption("Cost uses the price variables set on the server; verify them against the official "
+               "pricing page before quoting.")

@@ -22,7 +22,7 @@ TRACKS = {
                                          "e.g. a routine I keep up most days without feeling overwhelmed"),
 }
 
-st.set_page_config(page_title="Sidequest", page_icon="🎨", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Sidequest", page_icon="\U0001F3A8", layout="centered", initial_sidebar_state="collapsed")
 
 
 @st.cache_resource
@@ -45,8 +45,8 @@ def get_client():
 
 
 COACHES = {  # key: (emoji, name, short line, picker label)
-    "juno": ("🦊", "Juno", "Upbeat cheerleader: celebrates every small win.", "Juno: upbeat cheerleader"),
-    "sage": ("🦉", "Sage", "Calm and steady: no pressure, just progress.", "Sage: calm and steady"),
+    "juno": ("\U0001F98A", "Juno", "Upbeat cheerleader: celebrates every small win.", "Juno: upbeat cheerleader"),
+    "sage": ("\U0001F989", "Sage", "Calm and steady: no pressure, just progress.", "Sage: calm and steady"),
 }
 COACH_BY_LABEL = {v[3]: k for k, v in COACHES.items()}
 

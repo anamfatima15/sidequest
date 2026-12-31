@@ -71,12 +71,46 @@ if client is None:
     st.error("The coaching model isn't configured (missing API key). Ask the app owner.")
     st.stop()
 
-# ---------- sign-in (pilot-grade: a name or code, no passwords, no personal data needed) ----------
+# ---------- sign-in (pilot-grade: nickname + PIN; no email or personal data needed) ----------
 with st.sidebar:
     st.header("Who are you?")
     user_id = st.text_input("Pick a nickname (no real name needed)", key="user_id").strip().lower()
     if not user_id:
         st.info("Enter a nickname to start. Use the same one next time to come back.")
+        st.stop()
+    if st.session_state.get("auth_user") != user_id:
+        if not db.account_exists(conn, user_id):
+            if db.count_plans(conn, user_id):
+                st.info("This nickname has plans but no PIN yet. If they are yours, set a PIN now.")
+            else:
+                st.info("New nickname. Choose a PIN so nobody else can open your plans.")
+            with st.form("create_pin"):
+                p1 = st.text_input(f"Choose a PIN ({db.PIN_MIN}+ characters)", type="password")
+                p2 = st.text_input("Repeat PIN", type="password")
+                go = st.form_submit_button("Create and continue")
+            if go:
+                if len(p1) < db.PIN_MIN:
+                    st.error(f"Use at least {db.PIN_MIN} characters.")
+                elif p1 != p2:
+                    st.error("The two PINs don't match.")
+                elif db.create_account(conn, user_id, p1):
+                    st.session_state["auth_user"] = user_id
+                    st.rerun()
+                else:
+                    st.error("Someone just took that nickname. Pick another.")
+        else:
+            with st.form("enter_pin"):
+                pin = st.text_input("Enter your PIN", type="password")
+                go = st.form_submit_button("Continue")
+            if go:
+                ok, msg = db.check_pin(conn, user_id, pin)
+                if ok:
+                    st.session_state["auth_user"] = user_id
+                    st.rerun()
+                else:
+                    st.error(msg)
+            st.caption("Forgot your PIN? Use a new nickname.")
+        st.caption("This is a pilot PIN, not a real password. Don't reuse one from another site.")
         st.stop()
     st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
     st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
@@ -186,7 +220,28 @@ if _banner:
         if _res:
             render_result(_res, plan["coach"])
 
-VIEWS = ["📅 Plan", "✅ Check in", "💬 Coach", "🔍 Agent activity", "📊 Pilot stats"]
+# Owner-only: the Pilot stats tab exists only after the owner enters ADMIN_CODE (sidebar).
+owner_code = os.environ.get("ADMIN_CODE")
+if not owner_code:
+    try:
+        owner_code = st.secrets["ADMIN_CODE"]
+    except Exception:
+        owner_code = None
+owner_ok = False
+if owner_code:
+    with st.sidebar.expander("Owner"):
+        _code = st.text_input("Owner code", type="password", key="owner_code")
+        owner_ok = bool(_code) and hmac.compare_digest(_code.encode(), str(owner_code).encode())
+        if _code and not owner_ok:
+            st.error("Wrong code.")
+        if owner_ok:
+            _who = st.text_input("Reset PIN for nickname", key="reset_who").strip().lower()
+            if _who and st.button("Reset this PIN", key="reset_btn"):
+                db.reset_account(conn, _who)
+                st.success(f"PIN cleared for '{_who}'. They can set a new one.")
+VIEWS = ["📅 Plan", "✅ Check in", "💬 Coach", "🔍 Agent activity"] + (["📊 Pilot stats"] if owner_ok else [])
+if st.session_state.get("view") not in VIEWS:
+    st.session_state.pop("view", None)
 # Only the chosen view is drawn, so it always reads fresh data and a coach reply stays where it was asked.
 view = st.radio("View", VIEWS, horizontal=True, key="view", label_visibility="collapsed")
 
@@ -312,7 +367,7 @@ if view == VIEWS[3]:
         st.text(f"{l['run_id']}  {l['event']:<28} {l['detail'] or ''}")
 
 # ---------- stats ----------
-if view == VIEWS[4]:
+if owner_ok and view == VIEWS[4]:
     s = db.run_stats(conn)
     c = st.columns(4)
     c[0].metric("Agent runs", s["runs"])
@@ -324,19 +379,8 @@ if view == VIEWS[4]:
              f"{'-' if s['human_intervention_rate'] is None else format(s['human_intervention_rate'], '.0%')}")
     st.caption("Cost uses the price variables set on the server; verify them against the official "
                "pricing page before quoting.")
-    owner_code = os.environ.get("ADMIN_CODE")
-    if not owner_code:
-        try:
-            owner_code = st.secrets["ADMIN_CODE"]
-        except Exception:
-            owner_code = None
-    if owner_code:  # shown only if the app owner has set ADMIN_CODE in Secrets
-        with st.expander("Export pilot data (owner only)"):
-            st.caption("Anonymised (users become u1, u2...), with no goals, notes or plan text.")
-            code = st.text_input("Owner code", type="password", key="owner_code")
-            if code and hmac.compare_digest(code.encode(), str(owner_code).encode()):
-                for name, rows in db.export_tables(conn).items():
-                    st.download_button(f"⬇️ {name}.csv", db.rows_to_csv(rows), f"{name}.csv", "text/csv",
-                                       key=f"dl_{name}")
-            elif code:
-                st.error("Wrong code.")
+    with st.expander("Export pilot data"):
+        st.caption("Anonymised (users become u1, u2...), with no goals, notes or plan text.")
+        for name, rows in db.export_tables(conn).items():
+            st.download_button(f"⬇️ {name}.csv", db.rows_to_csv(rows), f"{name}.csv", "text/csv",
+                               key=f"dl_{name}")

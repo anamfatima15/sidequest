@@ -1,8 +1,11 @@
 """SQLite storage for Sidequest. Standard library only."""
 import csv
+import hashlib
+import hmac
 import io
 import json
 import os
+import secrets
 import sqlite3
 import time
 from datetime import date, datetime
@@ -37,6 +40,9 @@ CREATE TABLE IF NOT EXISTS usage(
   PRIMARY KEY(day, user_id));
 CREATE TABLE IF NOT EXISTS lessons(
   session_id INTEGER PRIMARY KEY, content TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS accounts(
+  user_id TEXT PRIMARY KEY, salt TEXT NOT NULL, pin_hash TEXT NOT NULL,
+  fails INTEGER NOT NULL DEFAULT 0, locked_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS exports(
   id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER NOT NULL, ics TEXT NOT NULL,
   created_at TEXT NOT NULL);
@@ -55,6 +61,60 @@ def connect(path=None):
             conn.execute(f"ALTER TABLE plans ADD COLUMN {col} {ddl}")
     conn.commit()
     return conn
+
+
+PIN_MIN = 4          # characters; a PIN or a short passphrase
+MAX_FAILS = 5        # wrong tries before a temporary lock
+LOCK_SECONDS = 600
+
+
+def _hash_pin(pin, salt_hex):
+    return hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt_hex), 200_000).hex()
+
+
+def account_exists(conn, user_id):
+    return conn.execute("SELECT 1 FROM accounts WHERE user_id=?", (user_id,)).fetchone() is not None
+
+
+def create_account(conn, user_id, pin):
+    """Claim a nickname with a PIN. False if the PIN is too short or the nickname is taken."""
+    if len(pin) < PIN_MIN:
+        return False
+    salt = secrets.token_hex(16)
+    try:
+        conn.execute("INSERT INTO accounts(user_id,salt,pin_hash,created_at) VALUES(?,?,?,?)",
+                     (user_id, salt, _hash_pin(pin, salt), _now()))
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        return False
+
+
+def check_pin(conn, user_id, pin, now=None):
+    """(ok, message). Five wrong tries lock the nickname for ten minutes."""
+    now = time.time() if now is None else now
+    row = conn.execute("SELECT * FROM accounts WHERE user_id=?", (user_id,)).fetchone()
+    if row is None:
+        return False, "Wrong nickname or PIN."
+    if row["locked_until"] > now:
+        return False, "Too many wrong tries. Try again in a few minutes."
+    if hmac.compare_digest(_hash_pin(pin, row["salt"]), row["pin_hash"]):
+        conn.execute("UPDATE accounts SET fails=0, locked_until=0 WHERE user_id=?", (user_id,))
+        conn.commit()
+        return True, ""
+    fails = row["fails"] + 1
+    if fails >= MAX_FAILS:
+        conn.execute("UPDATE accounts SET fails=0, locked_until=? WHERE user_id=?", (now + LOCK_SECONDS, user_id))
+    else:
+        conn.execute("UPDATE accounts SET fails=? WHERE user_id=?", (fails, user_id))
+    conn.commit()
+    return False, "Wrong nickname or PIN."
+
+
+def reset_account(conn, user_id):
+    """Owner-only: forget a PIN so the nickname can be claimed again. Plans are kept."""
+    conn.execute("DELETE FROM accounts WHERE user_id=?", (user_id,))
+    conn.commit()
 
 
 def _now():

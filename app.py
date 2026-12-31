@@ -97,70 +97,77 @@ if client is None:
     st.stop()
 
 # ---------- sign-in (pilot-grade: nickname + PIN; no email or personal data needed) ----------
-with st.container(border=True):  # main page, not the sidebar: phones hide the sidebar
-    if st.session_state.get("auth_user") is None:
+if st.session_state.get("auth_user"):
+    user_id = st.session_state["auth_user"]
+else:
+    with st.container(border=True):  # main page, not the sidebar: phones hide the sidebar
         st.subheader("Who are you?")
-    user_id = st.text_input("Your nickname (no real name needed)", key="user_id").strip().lower()
-    if not user_id:
-        st.info("Enter a nickname to start. Use the same one next time to come back.")
-        st.stop()
-    if st.session_state.get("auth_user") != user_id:
-        if not db.account_exists(conn, user_id):
-            if db.count_plans(conn, user_id):
-                st.info("This nickname has plans but no PIN yet. If they are yours, set a PIN now.")
+        user_id = st.text_input("Your nickname (no real name needed)", key="nick_input").strip().lower()
+        if not user_id:
+            st.info("Enter a nickname to start. Use the same one next time to come back.")
+            st.stop()
+        if st.session_state.get("auth_user") != user_id:
+            if not db.account_exists(conn, user_id):
+                if db.count_plans(conn, user_id):
+                    st.info("This nickname has plans but no PIN yet. If they are yours, set a PIN now.")
+                else:
+                    st.info("New nickname. Choose a PIN so nobody else can open your plans.")
+                with st.form("create_pin"):
+                    p1 = st.text_input(f"Choose a PIN ({db.PIN_MIN}+ characters)", type="password")
+                    p2 = st.text_input("Repeat PIN", type="password")
+                    go = st.form_submit_button("Create and continue")
+                if go:
+                    if len(p1) < db.PIN_MIN:
+                        st.error(f"Use at least {db.PIN_MIN} characters.")
+                    elif p1 != p2:
+                        st.error("The two PINs don't match.")
+                    elif db.create_account(conn, user_id, p1):
+                        st.session_state["auth_user"] = user_id
+                        st.rerun()
+                    else:
+                        st.error("Someone just took that nickname. Pick another.")
             else:
-                st.info("New nickname. Choose a PIN so nobody else can open your plans.")
-            with st.form("create_pin"):
-                p1 = st.text_input(f"Choose a PIN ({db.PIN_MIN}+ characters)", type="password")
-                p2 = st.text_input("Repeat PIN", type="password")
-                go = st.form_submit_button("Create and continue")
-            if go:
-                if len(p1) < db.PIN_MIN:
-                    st.error(f"Use at least {db.PIN_MIN} characters.")
-                elif p1 != p2:
-                    st.error("The two PINs don't match.")
-                elif db.create_account(conn, user_id, p1):
-                    st.session_state["auth_user"] = user_id
-                    st.rerun()
-                else:
-                    st.error("Someone just took that nickname. Pick another.")
-        else:
-            with st.form("enter_pin"):
-                pin = st.text_input("Enter your PIN", type="password")
-                go = st.form_submit_button("Continue")
-            if go:
-                ok, msg = db.check_pin(conn, user_id, pin)
-                if ok:
-                    st.session_state["auth_user"] = user_id
-                    st.rerun()
-                else:
-                    st.error(msg)
-            st.caption("Forgot your PIN? Use a new nickname.")
-        st.caption("This is a pilot PIN, not a real password. Don't reuse one from another site.")
-        st.stop()
-    plans = db.list_plans(conn, user_id)
-    # Numbered 1, 2, 3 per user, oldest first, so numbers restart for each user and close up
-    # after a delete. (The database id is internal and is never shown.)
-    options = {f"{i}. {p['skill']}": p["id"] for i, p in enumerate(reversed(plans), 1)}
-    choices = ["+ New plan"] + list(options)
-    if "_goto" in st.session_state:  # jump to a plan id, or back to "+ New plan" (set before the widget)
-        target = st.session_state.pop("_goto")
-        st.session_state["plan_choice"] = next((k for k, v in options.items() if v == target),
-                                               "+ New plan")
-    if st.session_state.get("plan_choice") not in choices:  # stale label (renumbered or other user)
-        st.session_state["plan_choice"] = "+ New plan"
-    with st.sidebar:
-        st.markdown("### Your sidequests")
-        st.caption(f"Signed in as **{user_id}**")
-        choice = st.selectbox("Your plans", choices, key="plan_choice") if options else "+ New plan"
-        st.caption(f"Plans: {len(plans)} of {agent.MAX_PLANS_PER_USER}")
-        st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
-        st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
-                   "or mental health service.")
-    if not options:
-        choice = "+ New plan"
-    st.caption("Switch plans from the menu arrow at the top left. Don't enter sensitive personal "
-               "information: Sidequest is a coach, not a medical or mental health service.")
+                with st.form("enter_pin"):
+                    pin = st.text_input("Enter your PIN", type="password")
+                    go = st.form_submit_button("Continue")
+                if go:
+                    ok, msg = db.check_pin(conn, user_id, pin)
+                    if ok:
+                        st.session_state["auth_user"] = user_id
+                        st.rerun()
+                    else:
+                        st.error(msg)
+                st.caption("Forgot your PIN? Use a new nickname.")
+            st.caption("This is a pilot PIN, not a real password. Don't reuse one from another site.")
+            st.stop()
+
+plans = db.list_plans(conn, user_id)
+# Numbered 1, 2, 3 per user, oldest first, so numbers restart for each user and close up
+# after a delete. (The database id is internal and is never shown.)
+options = {f"{i}. {p['skill']}": p["id"] for i, p in enumerate(reversed(plans), 1)}
+choices = ["+ New plan"] + list(options)
+if "_goto" in st.session_state:  # jump to a plan id, or back to "+ New plan" (set before the widget)
+    target = st.session_state.pop("_goto")
+    st.session_state["plan_choice"] = next((k for k, v in options.items() if v == target),
+                                           "+ New plan")
+if st.session_state.get("plan_choice") not in choices:  # stale label (renumbered or other user)
+    st.session_state["plan_choice"] = "+ New plan"
+with st.sidebar:
+    st.markdown("### Your sidequests")
+    st.caption(f"Signed in as **{user_id}**")
+    choice = st.selectbox("Your plans", choices, key="plan_choice") if options else "+ New plan"
+    st.caption(f"Plans: {len(plans)} of {agent.MAX_PLANS_PER_USER}")
+    st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
+    st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
+               "or mental health service.")
+    if st.button("Switch user"):
+        for k in ("auth_user", "nick_input", "plan_choice", "view", "_last", "_goto"):
+            st.session_state.pop(k, None)
+        st.rerun()
+if not options:
+    choice = "+ New plan"
+st.caption("Switch plans from the menu arrow at the top left. Don't enter sensitive personal "
+           "information: Sidequest is a coach, not a medical or mental health service.")
 
 plan_id = options.get(choice)
 

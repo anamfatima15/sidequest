@@ -14,11 +14,11 @@ import guardrails
 import resources
 
 TRACKS = {
-    "Creative hobby": ("creative", "e.g. watercolor, editorial makeup, crochet, beginner guitar",
+    "\U0001F3A8 Creative hobby": ("creative", "e.g. watercolor, editorial makeup, crochet, beginner guitar",
                           "e.g. paint a landscape I'd hang on my wall"),
-    "Career or technical skill": ("career", "e.g. build a Python web app for my portfolio, SQL for data roles",
+    "\U0001F4BB Career or technical skill": ("career", "e.g. build a Python web app for my portfolio, SQL for data roles",
                                     "e.g. a deployed project on my GitHub I can show in interviews"),
-    "Daily routine and life skills": ("life", "e.g. a steady morning routine, meal planning, managing my money",
+    "\U0001F3E1 Daily routine and life skills": ("life", "e.g. a steady morning routine, meal planning, managing my money",
                                          "e.g. a routine I keep up most days without feeling overwhelmed"),
 }
 
@@ -45,8 +45,8 @@ def get_client():
 
 
 COACHES = {  # key: (emoji, name, short line, picker label)
-    "juno": ("\U0001F98A", "Juno", "Upbeat cheerleader: celebrates every small win.", "Juno: upbeat cheerleader"),
-    "sage": ("\U0001F989", "Sage", "Calm and steady: no pressure, just progress.", "Sage: calm and steady"),
+    "juno": ("\U0001F98A", "Juno", "Upbeat cheerleader: celebrates every small win.", "\U0001F98A Juno: upbeat cheerleader"),
+    "sage": ("\U0001F989", "Sage", "Calm and steady: no pressure, just progress.", "\U0001F989 Sage: calm and steady"),
 }
 COACH_BY_LABEL = {v[3]: k for k, v in COACHES.items()}
 
@@ -57,6 +57,9 @@ st.markdown("""<style>
 .block-container {padding-top: 1.2rem; max-width: 760px;}
 .hero {background: linear-gradient(135deg, #2B1A6E 0%, #7C4DFF 100%); color: #fff; border-radius: 20px;
        padding: 1.4rem 1.5rem; margin-bottom: 1rem; box-shadow: 0 6px 18px rgba(43,26,110,.25);}
+.floaty {font-size: 1.8rem; letter-spacing: .4rem; animation: bob 3s ease-in-out infinite;}
+h2, h3 {color: #2B1A6E;}
+div[data-testid="stTable"] th {background:#EDE7FF; color:#2B1A6E;}
 .hero h1 {margin: 0; font-size: 2.1rem; color: #fff; padding: 0;}
 .hero p {margin: .35rem 0 0 0; font-size: 1.02rem; color: #EDE7FF;}
 .hero .tag {display:inline-block; background: #E8501F; color:#fff; border-radius: 999px;
@@ -83,7 +86,7 @@ def coach_badge(key):
 conn, client = get_conn(), get_client()
 conn.executescript(db.SCHEMA)  # idempotent: adds any table a cached older connection lacks
 
-st.markdown("""<div class="hero"><h1>Sidequest</h1>
+st.markdown("""<div class="hero"><div class="floaty">\U0001F3A8 \U0001F4BB \U0001F3E1</div><h1>Sidequest</h1>
 <p>A coach for busy people learning something new. Plans that survive real life.</p>
 <span class="tag">Sidequest proposes. You decide.</span></div>""", unsafe_allow_html=True)
 
@@ -186,7 +189,7 @@ def guard(fn, *a, **k):
 
 # ---------- new plan ----------
 if plan_id is None:
-    st.subheader("Start a new sidequest")
+    st.subheader("\u2728 Start a new sidequest")
     track_label = st.radio("What kind of sidequest?", list(TRACKS), horizontal=True)
     track, skill_hint, goal_hint = TRACKS[track_label]
     with st.form("intake"):
@@ -203,7 +206,7 @@ if plan_id is None:
                                  placeholder="Section and lecture titles, one per line. The coach will "
                                              "build your plan around them and tell you what you can skip.")
         coach_label = st.radio("Pick your coach", list(COACH_BY_LABEL), horizontal=True)
-        go = st.form_submit_button("Build my plan")
+        go = st.form_submit_button("\u2728 Build my plan")
     if go:
         if not skill.strip() or not goal.strip():
             st.warning("Please fill in the skill and the goal.")
@@ -259,7 +262,7 @@ if owner_code:
             if _who and st.button("Reset this PIN", key="reset_btn"):
                 db.reset_account(conn, _who)
                 st.success(f"PIN cleared for '{_who}'. They can set a new one.")
-VIEWS = ["Plan", "Check in", "Coach", "Agent activity"] + (["Pilot stats"] if owner_ok else [])
+VIEWS = ["\U0001F4C5 Plan", "\u2705 Check in", "\U0001F4AC Coach", "\U0001F50D Agent activity"] + (["\U0001F4CA Pilot stats"] if owner_ok else [])
 if st.session_state.get("view") not in VIEWS:
     st.session_state.pop("view", None)
 # Only the chosen view is drawn, so it always reads fresh data and a coach reply stays where it was asked.
@@ -269,6 +272,10 @@ view = st.radio("View", VIEWS, horizontal=True, key="view", label_visibility="co
 if view == VIEWS[0]:
     for w in st.session_state.pop("_flash", []):
         st.warning(w)
+    _msg = st.session_state.pop("_celebrate", None)
+    if _msg:
+        st.balloons()
+        st.toast(_msg, icon="\U0001F389")
     st.subheader(f"{plan['skill']}: {plan['goal']}")
     st.caption(f"{plan['hours_per_week']} h/week for {plan['weeks']} weeks")
     coach_badge(plan["coach"])
@@ -281,8 +288,9 @@ if view == VIEWS[0]:
                          "Minutes": s["duration_min"], "What to do": s["description"]}
                         for s in p["sessions"]])
             a, b = st.columns(2)
-            if a.button("Approve", key=f"ap{p['id']}"):
+            if a.button("\U0001F44D Approve", key=f"ap{p['id']}"):
                 db.approve_proposal(conn, p["id"])
+                st.session_state["_celebrate"] = "Plan updated. Nice work!"
                 st.rerun()
             fb = b.text_input("Or tell the coach what to change", key=f"fb{p['id']}")
             if b.button("Reject and ask for changes", key=f"rj{p['id']}"):
@@ -295,8 +303,8 @@ if view == VIEWS[0]:
                 st.rerun()
     sessions = db.list_sessions(conn, plan_id)
     if sessions:
-        icon = {"done": "Done", "missed": "Skipped", "planned": "Planned"}
-        show_table([{"Date": s["scheduled_date"], "Session": f"[{icon.get(s['status'], '')}] {s['title']}",
+        icon = {"done": "\u2705", "missed": "\u23ED\uFE0F", "planned": "\U0001F5D3\uFE0F"}
+        show_table([{"Date": s["scheduled_date"], "Session": f"{icon.get(s['status'], '')} {s['title']}",
                      "Minutes": s["duration_min"], "What to do": s["description"]} for s in sessions])
         lessons = db.get_lessons(conn, plan_id)
         upcoming = [s for s in sessions if s["status"] == "planned"][:8]
@@ -350,7 +358,7 @@ if view == VIEWS[0]:
 
 # ---------- check in ----------
 if view == VIEWS[1]:
-    st.subheader("How did it go?")
+    st.subheader("\U0001F4DD How did it go?")
     today_iso = date.today().isoformat()
     open_sessions = [s for s in db.list_sessions(conn, plan_id)
                      if s["status"] == "planned" and s["scheduled_date"] <= today_iso]
@@ -365,6 +373,11 @@ if view == VIEWS[1]:
         note = st.text_area("Anything the coach should know? (what got in the way, what felt hard)")
         if st.button("Save check-in"):
             db.record_checkin(conn, plan_id, sel["id"], did, minutes, progress, note[:500])
+            if did:
+                st.balloons()
+                st.toast("Session done. Nice one!", icon="\U0001F525")
+            else:
+                st.toast("Logged. Skipping is fine, your coach will adapt.", icon="\U0001F499")
             st.success("Saved.")
     if st.button("Run my weekly review"):
         res = guard(agent.weekly_review, client, conn, user_id, plan_id)

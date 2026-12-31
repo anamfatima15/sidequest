@@ -272,6 +272,49 @@ class DbTests(unittest.TestCase):
         self.assertEqual(db.global_runs_today(self.conn, TODAY), 3)
 
 
+class AccountTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = db.connect(":memory:")
+
+    def test_claim_and_check(self):
+        self.assertFalse(db.account_exists(self.conn, "sam"))
+        self.assertTrue(db.create_account(self.conn, "sam", "1234"))
+        self.assertTrue(db.account_exists(self.conn, "sam"))
+        self.assertTrue(db.check_pin(self.conn, "sam", "1234")[0])
+        self.assertFalse(db.check_pin(self.conn, "sam", "9999")[0])
+
+    def test_second_person_cannot_take_nickname(self):
+        db.create_account(self.conn, "sam", "1234")
+        self.assertFalse(db.create_account(self.conn, "sam", "5678"))
+        self.assertFalse(db.check_pin(self.conn, "sam", "5678")[0])
+
+    def test_short_pin_rejected(self):
+        self.assertFalse(db.create_account(self.conn, "sam", "12"))
+        self.assertFalse(db.account_exists(self.conn, "sam"))
+
+    def test_pin_is_not_stored_in_clear(self):
+        db.create_account(self.conn, "sam", "hunter22")
+        row = self.conn.execute("SELECT * FROM accounts").fetchone()
+        self.assertNotIn("hunter22", " ".join(str(v) for v in dict(row).values()))
+
+    def test_lock_after_five_wrong_tries(self):
+        db.create_account(self.conn, "sam", "1234")
+        for _ in range(db.MAX_FAILS):
+            self.assertFalse(db.check_pin(self.conn, "sam", "0000", now=1000)[0])
+        ok, msg = db.check_pin(self.conn, "sam", "1234", now=1001)  # right PIN, but locked
+        self.assertFalse(ok)
+        self.assertIn("Too many", msg)
+        self.assertTrue(db.check_pin(self.conn, "sam", "1234", now=1000 + db.LOCK_SECONDS + 1)[0])
+
+    def test_owner_reset_keeps_plans(self):
+        db.create_account(self.conn, "sam", "1234")
+        pid = db.create_plan(self.conn, "sam", "watercolor", "g", 3, 4)
+        db.reset_account(self.conn, "sam")
+        self.assertFalse(db.account_exists(self.conn, "sam"))
+        self.assertEqual(len(db.list_plans(self.conn, "sam")), 1)
+        self.assertTrue(db.create_account(self.conn, "sam", "5678"))
+
+
 class AgentTests(unittest.TestCase):
     def setUp(self):
         self.conn = db.connect(":memory:")

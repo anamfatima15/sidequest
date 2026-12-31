@@ -22,7 +22,7 @@ TRACKS = {
                                          "e.g. a routine I keep up most days without feeling overwhelmed"),
 }
 
-st.set_page_config(page_title="Sidequest", page_icon="\U0001F3A8", layout="centered", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Sidequest", page_icon="\U0001F3A8", layout="centered", initial_sidebar_state="auto")
 
 
 @st.cache_resource
@@ -57,6 +57,8 @@ st.markdown("""<style>
 .block-container {padding-top: 1.2rem; max-width: 760px;}
 .hero {background: linear-gradient(135deg, #2B1A6E 0%, #7C4DFF 100%); color: #fff; border-radius: 20px;
        padding: 1.4rem 1.5rem; margin-bottom: 1rem; box-shadow: 0 6px 18px rgba(43,26,110,.25);}
+.brand {margin: .2rem 0 0 0;} .brand-name {font-size: 2.3rem; font-weight: 800; background: linear-gradient(90deg,#2B1A6E,#7C4DFF); -webkit-background-clip: text; background-clip: text; color: transparent;}
+.brand-sub {color:#6B5FA8; margin: 0 0 1rem 0; font-size: 1.02rem;}
 .floaty {font-size: 1.8rem; letter-spacing: .4rem; animation: bob 3s ease-in-out infinite;}
 h2, h3 {color: #2B1A6E;}
 div[data-testid="stTable"] th {background:#EDE7FF; color:#2B1A6E;}
@@ -86,9 +88,9 @@ def coach_badge(key):
 conn, client = get_conn(), get_client()
 conn.executescript(db.SCHEMA)  # idempotent: adds any table a cached older connection lacks
 
-st.markdown("""<div class="hero"><div class="floaty">\U0001F3A8 \U0001F4BB \U0001F3E1</div><h1>Sidequest</h1>
-<p>A coach for busy people learning something new. Plans that survive real life.</p>
-<span class="tag">Sidequest proposes. You decide.</span></div>""", unsafe_allow_html=True)
+st.markdown("""<div class="brand"><span class="brand-name">Sidequest</span> \U0001F3A8</div>
+<div class="brand-sub">Plans that survive real life. Sidequest proposes, you decide.</div>""",
+            unsafe_allow_html=True)
 
 if client is None:
     st.error("The coaching model isn't configured (missing API key). Ask the app owner.")
@@ -96,8 +98,9 @@ if client is None:
 
 # ---------- sign-in (pilot-grade: nickname + PIN; no email or personal data needed) ----------
 with st.container(border=True):  # main page, not the sidebar: phones hide the sidebar
-    st.subheader("Who are you?")
-    user_id = st.text_input("Pick a nickname (no real name needed)", key="user_id").strip().lower()
+    if st.session_state.get("auth_user") is None:
+        st.subheader("Who are you?")
+    user_id = st.text_input("Your nickname (no real name needed)", key="user_id").strip().lower()
     if not user_id:
         st.info("Enter a nickname to start. Use the same one next time to come back.")
         st.stop()
@@ -135,14 +138,10 @@ with st.container(border=True):  # main page, not the sidebar: phones hide the s
             st.caption("Forgot your PIN? Use a new nickname.")
         st.caption("This is a pilot PIN, not a real password. Don't reuse one from another site.")
         st.stop()
-    st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
-    st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
-               "or mental health service.")
     plans = db.list_plans(conn, user_id)
     # Numbered 1, 2, 3 per user, oldest first, so numbers restart for each user and close up
     # after a delete. (The database id is internal and is never shown.)
     options = {f"{i}. {p['skill']}": p["id"] for i, p in enumerate(reversed(plans), 1)}
-    st.caption(f"Plans: {len(plans)} of {agent.MAX_PLANS_PER_USER}")
     choices = ["+ New plan"] + list(options)
     if "_goto" in st.session_state:  # jump to a plan id, or back to "+ New plan" (set before the widget)
         target = st.session_state.pop("_goto")
@@ -150,7 +149,18 @@ with st.container(border=True):  # main page, not the sidebar: phones hide the s
                                                "+ New plan")
     if st.session_state.get("plan_choice") not in choices:  # stale label (renumbered or other user)
         st.session_state["plan_choice"] = "+ New plan"
-    choice = st.selectbox("Your plans", choices, key="plan_choice") if options else "+ New plan"
+    with st.sidebar:
+        st.markdown("### Your sidequests")
+        st.caption(f"Signed in as **{user_id}**")
+        choice = st.selectbox("Your plans", choices, key="plan_choice") if options else "+ New plan"
+        st.caption(f"Plans: {len(plans)} of {agent.MAX_PLANS_PER_USER}")
+        st.caption(f"Coaching runs left today: {max(0, agent.USER_DAILY_RUNS - db.runs_today(conn, user_id))}")
+        st.caption("Don't enter sensitive personal information. Sidequest is a coach, not a medical "
+                   "or mental health service.")
+    if not options:
+        choice = "+ New plan"
+    st.caption("Switch plans from the menu arrow at the top left. Don't enter sensitive personal "
+               "information: Sidequest is a coach, not a medical or mental health service.")
 
 plan_id = options.get(choice)
 

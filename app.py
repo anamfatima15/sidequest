@@ -14,15 +14,15 @@ import guardrails
 import resources
 
 TRACKS = {
-    "🎨 Creative hobby": ("creative", "e.g. watercolor, editorial makeup, crochet, beginner guitar",
+    "ЁЯОи Creative hobby": ("creative", "e.g. watercolor, editorial makeup, crochet, beginner guitar",
                           "e.g. paint a landscape I'd hang on my wall"),
-    "💻 Career or technical skill": ("career", "e.g. build a Python web app for my portfolio, SQL for data roles",
+    "ЁЯТ╗ Career or technical skill": ("career", "e.g. build a Python web app for my portfolio, SQL for data roles",
                                     "e.g. a deployed project on my GitHub I can show in interviews"),
-    "🏡 Daily routine and life skills": ("life", "e.g. a steady morning routine, meal planning, managing my money",
+    "ЁЯПб Daily routine and life skills": ("life", "e.g. a steady morning routine, meal planning, managing my money",
                                          "e.g. a routine I keep up most days without feeling overwhelmed"),
 }
 
-st.set_page_config(page_title="Sidequest", page_icon="🎨", layout="wide")
+st.set_page_config(page_title="Sidequest", page_icon="ЁЯОи", layout="wide", initial_sidebar_state="collapsed")
 
 
 @st.cache_resource
@@ -45,8 +45,8 @@ def get_client():
 
 
 COACHES = {  # key: (emoji, name, short line, picker label)
-    "juno": ("🦊", "Juno", "Upbeat cheerleader: celebrates every small win.", "🦊 Juno: upbeat cheerleader"),
-    "sage": ("🦉", "Sage", "Calm and steady: no pressure, just progress.", "🦉 Sage: calm and steady"),
+    "juno": ("ЁЯжК", "Juno", "Upbeat cheerleader: celebrates every small win.", "ЁЯжК Juno: upbeat cheerleader"),
+    "sage": ("ЁЯжЙ", "Sage", "Calm and steady: no pressure, just progress.", "ЁЯжЙ Sage: calm and steady"),
 }
 COACH_BY_LABEL = {v[3]: k for k, v in COACHES.items()}
 
@@ -62,9 +62,9 @@ def coach_badge(key):
 
 
 conn, client = get_conn(), get_client()
-conn.executescript(db.SCHEMA)
+conn.executescript(db.SCHEMA)  # idempotent: adds any table a cached older connection lacks
 
-st.title("🎨 Sidequest")
+st.title("ЁЯОи Sidequest")
 st.caption("A coach for busy people learning a creative hobby. Plans that survive real life. "
            "Sidequest proposes; you decide.")
 
@@ -73,8 +73,8 @@ if client is None:
     st.stop()
 
 # ---------- sign-in (pilot-grade: nickname + PIN; no email or personal data needed) ----------
-with st.sidebar:
-    st.header("Who are you?")
+with st.container(border=True):  # main page, not the sidebar: phones hide the sidebar
+    st.subheader("Who are you?")
     user_id = st.text_input("Pick a nickname (no real name needed)", key="user_id").strip().lower()
     if not user_id:
         st.info("Enter a nickname to start. Use the same one next time to come back.")
@@ -240,7 +240,7 @@ if owner_code:
             if _who and st.button("Reset this PIN", key="reset_btn"):
                 db.reset_account(conn, _who)
                 st.success(f"PIN cleared for '{_who}'. They can set a new one.")
-VIEWS = ["📅 Plan", "✅ Check in", "💬 Coach", "🔍 Agent activity"] + (["📊 Pilot stats"] if owner_ok else [])
+VIEWS = ["ЁЯУЕ Plan", "тЬЕ Check in", "ЁЯТм Coach", "ЁЯФН Agent activity"] + (["ЁЯУК Pilot stats"] if owner_ok else [])
 if st.session_state.get("view") not in VIEWS:
     st.session_state.pop("view", None)
 # Only the chosen view is drawn, so it always reads fresh data and a coach reply stays where it was asked.
@@ -262,11 +262,11 @@ if view == VIEWS[0]:
                          "Minutes": s["duration_min"], "What to do": s["description"]}
                         for s in p["sessions"]])
             a, b = st.columns(2)
-            if a.button("✅ Approve", key=f"ap{p['id']}"):
+            if a.button("тЬЕ Approve", key=f"ap{p['id']}"):
                 db.approve_proposal(conn, p["id"])
                 st.rerun()
             fb = b.text_input("Or tell the coach what to change", key=f"fb{p['id']}")
-            if b.button("✏️ Reject and ask for changes", key=f"rj{p['id']}"):
+            if b.button("тЬПя╕П Reject and ask for changes", key=f"rj{p['id']}"):
                 db.reject_proposal(conn, p["id"], fb)
                 if fb.strip():
                     res = guard(agent.chat, client, conn, user_id, plan_id,
@@ -276,13 +276,13 @@ if view == VIEWS[0]:
                 st.rerun()
     sessions = db.list_sessions(conn, plan_id)
     if sessions:
-        icon = {"done": "✅", "missed": "⏭️", "planned": "🗓️"}
+        icon = {"done": "тЬЕ", "missed": "тПня╕П", "planned": "ЁЯЧУя╕П"}
         show_table([{"Date": s["scheduled_date"], "Session": f"{icon.get(s['status'], '')} {s['title']}",
                      "Minutes": s["duration_min"], "What to do": s["description"]} for s in sessions])
         lessons = db.get_lessons(conn, plan_id)
         upcoming = [s for s in sessions if s["status"] == "planned"][:8]
         if upcoming:
-            st.markdown("#### 📚 Learning materials")
+            st.markdown("#### ЁЯУЪ Learning materials")
             st.caption("Search links are always free (built by the app, not the AI). A mini-lesson "
                        "written by the coach uses a little extra AI credit, so it only runs when you ask.")
             for s in upcoming:
@@ -291,7 +291,7 @@ if view == VIEWS[0]:
                         st.markdown(f"- [{label}]({url})")
                     if s["id"] in lessons:
                         st.markdown(lessons[s["id"]])
-                    elif st.button("✍️ Write me a mini-lesson", key=f"ls{s['id']}"):
+                    elif st.button("тЬНя╕П Write me a mini-lesson", key=f"ls{s['id']}"):
                         res = guard(agent.write_lesson, client, conn, user_id, plan_id, s)
                         if res and res["outcome"] == "ok":
                             st.rerun()
@@ -304,10 +304,10 @@ if view == VIEWS[0]:
                 show_result(res)
         ics_text = db.latest_export(conn, plan_id)
         if ics_text:
-            st.download_button("⬇️ Download calendar (.ics)", ics_text, "sidequest.ics", "text/calendar")
+            st.download_button("тмЗя╕П Download calendar (.ics)", ics_text, "sidequest.ics", "text/calendar")
     elif not pending:
         st.info("No plan yet. Ask the coach in the Coach tab.")
-    with st.expander("📘 Course or book outline"):
+    with st.expander("ЁЯУШ Course or book outline"):
         st.caption("Paste the course description and its section and lecture titles (up to 6,000 "
                    "characters). The coach schedules lectures by title, flags what your goal doesn't "
                    "need, and fills gaps. It only knows what you paste, not the lessons themselves.")
@@ -324,7 +324,7 @@ if view == VIEWS[0]:
     with st.expander("Delete this plan"):
         sure = st.checkbox("Yes, permanently delete this plan, its check-ins and its lessons",
                            key=f"sure{plan_id}")
-        if st.button("🗑️ Delete plan", disabled=not sure, key=f"del{plan_id}"):
+        if st.button("ЁЯЧСя╕П Delete plan", disabled=not sure, key=f"del{plan_id}"):
             db.delete_plan(conn, plan_id, user_id)
             st.session_state["_goto"] = "+ New plan"
             st.rerun()
@@ -383,5 +383,5 @@ if owner_ok and view == VIEWS[4]:
     with st.expander("Export pilot data"):
         st.caption("Anonymised (users become u1, u2...), with no goals, notes or plan text.")
         for name, rows in db.export_tables(conn).items():
-            st.download_button(f"⬇️ {name}.csv", db.rows_to_csv(rows), f"{name}.csv", "text/csv",
+            st.download_button(f"тмЗя╕П {name}.csv", db.rows_to_csv(rows), f"{name}.csv", "text/csv",
                                key=f"dl_{name}")

@@ -54,10 +54,10 @@ st.markdown("""<style>
 @keyframes bob {0%,100% {transform: translateY(0)} 50% {transform: translateY(-6px)}}
 .coach-avatar {display:inline-block; font-size:2.6rem; animation: bob 2s ease-in-out infinite;}
 .stApp {background: linear-gradient(180deg, #F4F0FF 0%, #FFFFFF 340px);}
-.block-container {padding-top: 1.2rem; max-width: 760px;}
+.block-container {padding-top: 4.5rem; max-width: 760px;}
 .hero {background: linear-gradient(135deg, #2B1A6E 0%, #7C4DFF 100%); color: #fff; border-radius: 20px;
        padding: 1.4rem 1.5rem; margin-bottom: 1rem; box-shadow: 0 6px 18px rgba(43,26,110,.25);}
-.brand {margin: .2rem 0 0 0;} .brand-name {font-size: 2.3rem; font-weight: 800; background: linear-gradient(90deg,#2B1A6E,#7C4DFF); -webkit-background-clip: text; background-clip: text; color: transparent;}
+.brand {margin: .2rem 0 0 0; line-height: 1.3;} .brand-name {font-size: 2.3rem; font-weight: 800; background: linear-gradient(90deg,#2B1A6E,#7C4DFF); -webkit-background-clip: text; background-clip: text; color: transparent;}
 .brand-sub {color:#6B5FA8; margin: 0 0 1rem 0; font-size: 1.02rem;}
 .floaty {font-size: 1.8rem; letter-spacing: .4rem; animation: bob 3s ease-in-out infinite;}
 h2, h3 {color: #2B1A6E;}

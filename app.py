@@ -62,6 +62,7 @@ def coach_badge(key):
 
 
 conn, client = get_conn(), get_client()
+conn.executescript(db.SCHEMA)
 
 st.title("🎨 Sidequest")
 st.caption("A coach for busy people learning a creative hobby. Plans that survive real life. "

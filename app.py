@@ -2,7 +2,7 @@
 import hmac
 import json
 import os
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import streamlit as st
@@ -76,6 +76,16 @@ div[role="radiogroup"] {gap: .4rem;}
 div[role="radiogroup"] label {background:#fff; border:1px solid #D9CCFF; border-radius: 999px;
             padding: .25rem .9rem;}
 div[role="radiogroup"] label:has(input:checked) {background:#EDE7FF; border-color:#7C4DFF; font-weight:600;}
+@media (prefers-color-scheme: dark) {
+  .stApp {background: linear-gradient(180deg, #1A1440 0%, #0E1117 340px);}
+  div[data-testid="stVerticalBlockBorderWrapper"] {background: #1B1730; box-shadow: none;}
+  div[role="radiogroup"] label {background: #1B1730; border-color: #4B3A99; color: #F2EEFF;}
+  div[role="radiogroup"] label:has(input:checked) {background: #33258A; border-color: #9C7DFF;}
+  h2, h3 {color: #E4DAFF;}
+  .brand-name {background: linear-gradient(90deg,#CDBEFF,#9C7DFF); -webkit-background-clip: text; background-clip: text;}
+  .brand-sub {color: #B9A8FF;}
+  div[data-testid="stTable"] th {background: #33258A; color: #F2EEFF;}
+}
 @media (max-width: 640px) {.hero h1 {font-size: 1.6rem;} .block-container {padding-left:1rem; padding-right:1rem;}}
 </style>""", unsafe_allow_html=True)
 
@@ -150,8 +160,8 @@ if "_goto" in st.session_state:  # jump to a plan id, or back to "+ New plan" (s
     target = st.session_state.pop("_goto")
     st.session_state["plan_choice"] = next((k for k, v in options.items() if v == target),
                                            "+ New plan")
-if st.session_state.get("plan_choice") not in choices:  # stale label (renumbered or other user)
-    st.session_state["plan_choice"] = "+ New plan"
+if st.session_state.get("plan_choice") not in choices:  # first visit, stale label, or other user
+    st.session_state["plan_choice"] = list(options)[-1] if options else "+ New plan"  # newest plan
 with st.sidebar:
     st.markdown("### Your sidequests")
     st.caption(f"Signed in as **{user_id}**")
@@ -170,6 +180,9 @@ st.caption("Switch plans from the menu arrow at the top left. Don't enter sensit
            "information: Sidequest is a coach, not a medical or mental health service.")
 
 plan_id = options.get(choice)
+if plan_id is not None and st.button("+ Start another sidequest"):
+    st.session_state["_goto"] = "+ New plan"
+    st.rerun()
 
 
 def show_table(rows):
@@ -209,21 +222,57 @@ if plan_id is None:
     st.subheader("\u2728 Start a new sidequest")
     track_label = st.radio("What kind of sidequest?", list(TRACKS), horizontal=True)
     track, skill_hint, goal_hint = TRACKS[track_label]
-    with st.form("intake"):
-        skill = st.text_input("What do you want to learn or build?", placeholder=skill_hint)
-        goal = st.text_area("What would success look like?", placeholder=goal_hint)
-        c1, c2 = st.columns(2)
-        hours = c1.number_input("Hours per week you can realistically spare", 0.5, 40.0, 3.0, 0.5)
-        weeks = c2.number_input("How many weeks?", 1, 26, 8)
-        level = st.selectbox("Experience", ["Complete beginner", "Some experience", "Intermediate"])
-        constraints = st.text_input("Constraints", placeholder="e.g. only weeknights after 8pm, "
-                                    "small apartment, tight budget")
-        materials = st.text_area("Using a course or book? Paste its outline (optional)", height=120,
-                                 max_chars=6000,
-                                 placeholder="Section and lecture titles, one per line. The coach will "
-                                             "build your plan around them and tell you what you can skip.")
-        coach_label = st.radio("Pick your coach", list(COACH_BY_LABEL), horizontal=True)
-        go = st.form_submit_button("\u2728 Build my plan")
+    mode = st.radio("How much detail?", ["Quick plan", "Detailed plan"], horizontal=True)
+    quick = mode == "Quick plan"
+    materials = ""
+    if quick:
+        with st.form("quick"):
+            what = st.text_area("What do you want to get done?", height=90,
+                                placeholder="e.g. finish my two Udemy courses, learn watercolor basics, "
+                                            "set up a morning routine")
+            by = st.date_input("Finish by", value=date.today() + timedelta(days=7),
+                               min_value=date.today(), max_value=date.today() + timedelta(days=182))
+            days = st.multiselect("Which days can you work on it?",
+                                  ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+                                  default=["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+            mins = st.select_slider("Minutes you can spend on a day you work", options=[15, 30, 45, 60, 90, 120, 180, 240],
+                                    value=60)
+            materials = st.text_area("Courses or books? Paste the section titles (optional)", height=80,
+                                     max_chars=6000)
+            go = st.form_submit_button("\u2728 Make my plan")
+        if go:
+            span = [date.today() + timedelta(days=i) for i in range((by - date.today()).days + 1)]
+            names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            usable = [d for d in span if names[d.weekday()] in days]
+            weeks = max(1, -(-len(span) // 7))
+            per_week = len(usable) if len(span) < 7 else len(days)
+            hours = max(0.5, round(mins * per_week / 60 * 2) / 2)
+            skill = (what.strip().splitlines() or [""])[0][:70]
+            goal = f"Finish by {by.isoformat()}: {what.strip()}"[:300]
+            constraints = (f"HARD DEADLINE {by.isoformat()} ({len(span)} days from today). Work days: "
+                           f"{', '.join(days) or 'none'}. About {mins} minutes per work day. "
+                           f"Every session must be on or before the deadline.")
+            level = "Some experience"
+            coach_label = list(COACH_BY_LABEL)[0]
+            if not days or not usable:
+                st.warning("Pick at least one day that falls before your finish date.")
+                go = False
+    else:
+        with st.form("intake"):
+            skill = st.text_input("What do you want to learn or build?", placeholder=skill_hint)
+            goal = st.text_area("What would success look like?", placeholder=goal_hint)
+            c1, c2 = st.columns(2)
+            hours = c1.number_input("Hours per week you can realistically spare", 0.5, 40.0, 3.0, 0.5)
+            weeks = c2.number_input("How many weeks?", 1, 26, 8)
+            level = st.selectbox("Experience", ["Complete beginner", "Some experience", "Intermediate"])
+            constraints = st.text_input("Constraints", placeholder="e.g. only weeknights after 8pm, "
+                                        "small apartment, tight budget")
+            materials = st.text_area("Using a course or book? Paste its outline (optional)", height=120,
+                                     max_chars=6000,
+                                     placeholder="Section and lecture titles, one per line. The coach will "
+                                                 "build your plan around them and tell you what you can skip.")
+            coach_label = st.radio("Pick your coach", list(COACH_BY_LABEL), horizontal=True)
+            go = st.form_submit_button("\u2728 Build my plan")
     if go:
         if not skill.strip() or not goal.strip():
             st.warning("Please fill in the skill and the goal.")
@@ -231,7 +280,7 @@ if plan_id is None:
             res = guard(agent.start_plan, client, conn, user_id,
                         dict(skill=skill.strip(), goal=goal.strip(), hours_per_week=hours,
                              weeks=weeks, level=level, constraints=constraints.strip(),
-                             track=track, materials=materials.strip(),
+                             track=track, materials=materials.strip(), sprint=quick,
                              coach=COACH_BY_LABEL[coach_label]))
             if res:
                 if res["blocked"]:

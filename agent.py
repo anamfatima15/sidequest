@@ -243,8 +243,9 @@ def start_plan(client, conn, user_id, intake, today=None):
     if verdict == "block":
         db.log_event(conn, "-", user_id, plan_id, "skill_blocked", {"skill": intake["skill"]})
         return {"plan_id": plan_id, "blocked": True, "message": msg, "warnings": []}
-    warnings = (msg if verdict == "warn" else []) + guardrails.check_goal_realism(
-        float(intake["hours_per_week"]), int(intake["weeks"]), track)
+    warnings = (msg if verdict == "warn" else [])
+    if not intake.get("sprint"):  # a deadline sprint is not a habit plan, so skip the habit warnings
+        warnings += guardrails.check_goal_realism(float(intake["hours_per_week"]), int(intake["weeks"]), track)
     prompt = (f"New learner. Track: {track}. Skill: {intake['skill']}. Goal: {intake['goal']}. Level: "
               f"{intake.get('level') or 'beginner'}. Time: {intake['hours_per_week']} h/week for "
               f"{intake['weeks']} weeks starting {today.isoformat()}. Constraints: "

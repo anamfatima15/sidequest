@@ -53,40 +53,21 @@ COACH_BY_LABEL = {v[3]: k for k, v in COACHES.items()}
 st.markdown("""<style>
 @keyframes bob {0%,100% {transform: translateY(0)} 50% {transform: translateY(-6px)}}
 .coach-avatar {display:inline-block; font-size:2.6rem; animation: bob 2s ease-in-out infinite;}
-.stApp {background: linear-gradient(180deg, #F4F0FF 0%, #FFFFFF 340px);}
 .block-container {padding-top: 4.5rem; max-width: 760px;}
-.hero {background: linear-gradient(135deg, #2B1A6E 0%, #7C4DFF 100%); color: #fff; border-radius: 20px;
-       padding: 1.4rem 1.5rem; margin-bottom: 1rem; box-shadow: 0 6px 18px rgba(43,26,110,.25);}
-.brand {margin: .2rem 0 0 0; line-height: 1.3;} .brand-name {font-size: 2.3rem; font-weight: 800; background: linear-gradient(90deg,#2B1A6E,#7C4DFF); -webkit-background-clip: text; background-clip: text; color: transparent;}
-.brand-sub {color:#6B5FA8; margin: 0 0 1rem 0; font-size: 1.02rem;}
-.floaty {font-size: 1.8rem; letter-spacing: .4rem; animation: bob 3s ease-in-out infinite;}
-h2, h3 {color: #2B1A6E;}
-div[data-testid="stTable"] th {background:#EDE7FF; color:#2B1A6E;}
-.hero h1 {margin: 0; font-size: 2.1rem; color: #fff; padding: 0;}
-.hero p {margin: .35rem 0 0 0; font-size: 1.02rem; color: #EDE7FF;}
-.hero .tag {display:inline-block; background: #E8501F; color:#fff; border-radius: 999px;
-            padding: .15rem .7rem; font-size: .8rem; margin-top: .6rem;}
-div[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 16px; background: #fff;
-            box-shadow: 0 2px 10px rgba(43,26,110,.08);}
+/* Colours here work in light AND dark themes: no hard-coded backgrounds or text colours. */
+.brand {margin: .2rem 0 0 0; line-height: 1.3;}
+.brand-name {font-size: 2.3rem; font-weight: 800; background: linear-gradient(90deg,#7C4DFF,#B39DFF);
+             -webkit-background-clip: text; background-clip: text; color: transparent;}
+.brand-sub {opacity: .75; margin: 0 0 1rem 0; font-size: 1.02rem;}
+div[data-testid="stVerticalBlockBorderWrapper"] {border-radius: 16px;}
 .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
             border-radius: 999px; font-weight: 600; padding: .45rem 1.2rem; border: 1px solid #7C4DFF;}
-.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"],
 .stFormSubmitButton > button, .stButton > button:hover {background:#7C4DFF; color:#fff; border-color:#7C4DFF;}
 div[role="radiogroup"] {gap: .4rem;}
-div[role="radiogroup"] label {background:#fff; border:1px solid #D9CCFF; border-radius: 999px;
-            padding: .25rem .9rem;}
-div[role="radiogroup"] label:has(input:checked) {background:#EDE7FF; border-color:#7C4DFF; font-weight:600;}
-@media (prefers-color-scheme: dark) {
-  .stApp {background: linear-gradient(180deg, #1A1440 0%, #0E1117 340px);}
-  div[data-testid="stVerticalBlockBorderWrapper"] {background: #1B1730; box-shadow: none;}
-  div[role="radiogroup"] label {background: #1B1730; border-color: #4B3A99; color: #F2EEFF;}
-  div[role="radiogroup"] label:has(input:checked) {background: #33258A; border-color: #9C7DFF;}
-  h2, h3 {color: #E4DAFF;}
-  .brand-name {background: linear-gradient(90deg,#CDBEFF,#9C7DFF); -webkit-background-clip: text; background-clip: text;}
-  .brand-sub {color: #B9A8FF;}
-  div[data-testid="stTable"] th {background: #33258A; color: #F2EEFF;}
-}
-@media (max-width: 640px) {.hero h1 {font-size: 1.6rem;} .block-container {padding-left:1rem; padding-right:1rem;}}
+div[role="radiogroup"] label {border:1px solid rgba(124,77,255,.45); border-radius: 999px; padding: .25rem .9rem;}
+div[role="radiogroup"] label:has(input:checked) {background: rgba(124,77,255,.22); border-color:#7C4DFF; font-weight:600;}
+div[data-testid="stTable"] th {background: rgba(124,77,255,.18);}
+@media (max-width: 640px) {.block-container {padding-left:1rem; padding-right:1rem;}}
 </style>""", unsafe_allow_html=True)
 
 
